@@ -1,0 +1,18 @@
+[package]
+authors = ["Ted Pinkerton"]
+categories = ["embedded", "no-std"]
+description = "Transmit defmt log messages over USB serial on RP2040 devices"
+license = "MIT OR Apache-2.0"
+name = "defmt_rp2040_usb"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+defmt = "1.2"
+critical-section = "1.2"
+heapless = "0.9"
+portable-atomic = { version = "1", features = ["critical-section"] }
+usbd-serial = "0.2"
+usb-device = "0.3"
+rp2040-hal = "0.12"
+static_cell = "2.1"
