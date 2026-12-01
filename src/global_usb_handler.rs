@@ -4,7 +4,8 @@ use critical_section::Mutex;
 use rp2040_hal as hal;
 use rp2040_hal::usb::UsbBus;
 use static_cell::StaticCell;
-use usb_device::{class_prelude::*, prelude::*};
+use usb_device::class_prelude::*;
+pub use usb_device::{prelude::StringDescriptors, prelude::UsbVidPid};
 
 static USB_BUS_ALLOCATOR: StaticCell<UsbBusAllocator<UsbBus>> = StaticCell::new();
 static STRING_DESCRIPTORS: StaticCell<StringDescriptors> = StaticCell::new();
