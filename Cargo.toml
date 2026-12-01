@@ -15,7 +15,7 @@ heapless = "0.9"
 portable-atomic = { version = "1", features = ["critical-section"] }
 usbd-serial = "0.2"
 usb-device = "0.3"
-rp2040-hal = { version = "0.12", features = [
+rp2040-hal = { version = "0.10", features = [ # Matching https://github.com/rp-rs/rp-hal-boards
   "defmt",
   "rt",
   "critical-section-impl",
