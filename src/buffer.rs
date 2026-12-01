@@ -2,7 +2,7 @@ use core::cell::RefCell;
 use critical_section::Mutex;
 use heapless::Deque;
 
-const BUFFER_SIZE: usize = 1024;
+const BUFFER_SIZE: usize = 8192;
 
 pub(crate) static TRANSMIT_BUFFER: Mutex<RefCell<TransmitBuffer>> =
     Mutex::new(RefCell::new(TransmitBuffer {
