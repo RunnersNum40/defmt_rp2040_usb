@@ -1,107 +1,67 @@
-use crate::global_usb_handler::{init, poll, USB_HANDLER};
 use core::{
     cell::UnsafeCell,
-    panic,
     sync::atomic::{AtomicBool, Ordering},
 };
-use heapless::Deque;
 
-const BUFFER_SIZE: usize = 1024;
-static mut USB_LOGGER: UsbLogger = UsbLogger::new();
+use crate::{global_usb_handler, transmit_buffer::TRANSMIT_BUFFER};
+
+static USB_LOGGER: UsbLogger = UsbLogger {
+    taken: AtomicBool::new(false),
+    restore: UnsafeCell::new(critical_section::RestoreState::invalid()),
+    encoder: UnsafeCell::new(defmt::Encoder::new()),
+};
 
 struct UsbLogger {
-    buffer: Deque<u8, BUFFER_SIZE>,
     taken: AtomicBool,
-    cs_restore: UnsafeCell<critical_section::RestoreState>,
+    restore: UnsafeCell<critical_section::RestoreState>,
     encoder: UnsafeCell<defmt::Encoder>,
 }
 
-impl UsbLogger {
-    const fn new() -> Self {
-        Self {
-            buffer: Deque::new(),
-            taken: AtomicBool::new(false),
-            cs_restore: UnsafeCell::new(critical_section::RestoreState::invalid()),
-            encoder: UnsafeCell::new(defmt::Encoder::new()),
-        }
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            match self.buffer.push_front(*byte) {
-                Ok(_) => {}
-                Err(_) => {
-                    unsafe {
-                        self.buffer.pop_back_unchecked();
-                    }
-                    let _ = self.buffer.push_front(*byte);
-                }
-            }
-        }
-    }
-
-    fn lock(&self) {
-        let restore = unsafe { critical_section::acquire() };
-
-        if self.taken.load(Ordering::Relaxed) {
-            panic!("defmt logger taken reentrantly");
-        }
-
-        self.taken.store(true, Ordering::Relaxed);
-
-        unsafe {
-            self.cs_restore.get().write(restore);
-        }
-    }
-
-    fn unlock(&self) {
-        if !self.taken.load(Ordering::Relaxed) {
-            panic!("defmt release out of context");
-        }
-
-        unsafe {
-            let restore = self.cs_restore.get().read();
-            self.taken.store(false, Ordering::Relaxed);
-            critical_section::release(restore);
-        }
-    }
-
-    pub fn acquire(&mut self) {
-        self.lock();
-
-        let mut encoder = unsafe { self.encoder.get().read() };
-        encoder.start_frame(|b| self.write(b));
-    }
-
-    pub fn release(&mut self) {
-        let mut encoder = unsafe { self.encoder.get().read() };
-        encoder.end_frame(|b| self.write(b));
-
-        self.unlock();
-    }
+fn stage(bytes: &[u8]) {
+    critical_section::with(|cs| TRANSMIT_BUFFER.borrow_ref_mut(cs).stage(bytes));
 }
 
+// All cell accesses occur between acquire and release on the owning core.
 unsafe impl Sync for UsbLogger {}
 
 #[defmt::global_logger]
 struct Logger;
 
+// A critical section excludes other cores and interrupts for the entire frame.
 unsafe impl defmt::Logger for Logger {
     fn acquire() {
+        // Paired with release after all writes for this frame.
+        let restore = unsafe { critical_section::acquire() };
+        if USB_LOGGER.taken.load(Ordering::Relaxed) {
+            panic!("defmt logger taken reentrantly");
+        }
+        USB_LOGGER.taken.store(true, Ordering::Relaxed);
+        // Exclusion is established before creating mutable references.
         unsafe {
-            USB_LOGGER.acquire();
+            USB_LOGGER.restore.get().write(restore);
+            (&mut *USB_LOGGER.encoder.get()).start_frame(stage);
         }
     }
 
-    unsafe fn flush() {
-        poll();
+    unsafe fn write(bytes: &[u8]) {
+        // Logger's contract requires this context to own the critical section.
+        unsafe { (&mut *USB_LOGGER.encoder.get()).write(bytes, stage) };
     }
 
     unsafe fn release() {
-        USB_LOGGER.release();
+        // Logger's contract pairs this with acquire in the same context.
+        unsafe {
+            (&mut *USB_LOGGER.encoder.get()).end_frame(stage);
+            critical_section::with(|cs| TRANSMIT_BUFFER.borrow_ref_mut(cs).finish_frame());
+            USB_LOGGER.taken.store(false, Ordering::Relaxed);
+            critical_section::release(USB_LOGGER.restore.get().read());
+        }
+        global_usb_handler::kick();
     }
 
-    unsafe fn write(bytes: &[u8]) {
-        USB_LOGGER.write(bytes);
+    unsafe fn flush() {
+        while !global_usb_handler::poll_complete() {
+            core::hint::spin_loop();
+        }
     }
 }
