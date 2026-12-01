@@ -1,18 +1,18 @@
 #![no_std]
 //! Buffered defmt output over a dedicated RP2040 USB CDC device.
 //!
-//! Normal logging never waits for USB capacity. The 1024-byte queue drops whole
-//! new frames on overflow. USB resets can lose packets already submitted.
-//! `defmt::flush()` polls synchronously until queued packets are acknowledged;
-//! it can block forever before initialization or without a reading host.
-//! Logging holds a multicore critical section for the entire frame.
+//! Normal logging never waits for USB capacity; the 1024-byte queue drops whole
+//! new frames on overflow, and USB resets can lose submitted packets.
+//! `defmt::flush()` polls until queued packets are acknowledged and can block
+//! forever before initialization or without a reading host.
+//! Logging holds a multicore critical section for each frame and may service USB
+//! synchronously afterward.
 
-mod global_logger;
-mod global_usb_handler;
-mod transmit_buffer;
-mod usb_handler;
+mod buffer;
+mod logger;
+mod usb;
 
+pub use crate::buffer::dropped_frames;
 #[cfg(not(feature = "interrupt_poll"))]
-pub use crate::global_usb_handler::poll;
-pub use crate::global_usb_handler::{init, StringDescriptors, UsbVidPid};
-pub use crate::transmit_buffer::dropped_frames;
+pub use crate::usb::poll;
+pub use crate::usb::{init, StringDescriptors, UsbVidPid};

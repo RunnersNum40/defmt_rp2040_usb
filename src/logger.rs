@@ -3,7 +3,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use crate::{global_usb_handler, transmit_buffer::TRANSMIT_BUFFER};
+use crate::{buffer::TRANSMIT_BUFFER, usb};
 
 static USB_LOGGER: UsbLogger = UsbLogger {
     taken: AtomicBool::new(false),
@@ -56,11 +56,11 @@ unsafe impl defmt::Logger for Logger {
             USB_LOGGER.taken.store(false, Ordering::Relaxed);
             critical_section::release(USB_LOGGER.restore.get().read());
         }
-        global_usb_handler::kick();
+        usb::poll();
     }
 
     unsafe fn flush() {
-        while !global_usb_handler::poll_complete() {
+        while !usb::poll_and_check_idle() {
             core::hint::spin_loop();
         }
     }
