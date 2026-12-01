@@ -127,7 +127,7 @@ impl<'a> UsbHandler<'a> {
             Err(_) => return false,
         }
 
-        if self.serial.in_flight {
+        if !self.serial.inner.dtr() || self.serial.in_flight {
             return false;
         }
         let pending = buffer.pending();
